@@ -1,0 +1,44 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GODOT: https://github.com/godotengine/godot/releases/download/4.6-stable/Godot_v4.6-stable
+      VENDORS: https://github.com/GodotVR/godot_openxr_vendors/releases/download/5.1.0-stable/godotopenxrvendorsaddon.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Godot
+        run: |
+          unzip -q KnuckleRoyale_GodotProject*.zip
+          wget -q ${GODOT}_linux.x86_64.zip ${GODOT}_export_templates.tpz $VENDORS
+          unzip -q Godot_v4.6-stable_linux.x86_64.zip
+          mv Godot_v4.6-stable_linux.x86_64 godot
+          mkdir -p ~/.local/share/godot/export_templates ~/.config/godot
+          unzip -q Godot_v4.6-stable_export_templates.tpz
+          mv templates ~/.local/share/godot/export_templates/4.6.stable
+          unzip -q godotopenxrvendorsaddon.zip -d vendors
+          mkdir -p KnuckleRoyale/addons
+          cp -r "$(find vendors -type d -name godotopenxrvendors | head -n 1)" KnuckleRoyale/addons/
+          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Debug"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.6.tres
+      - name: Check the game code
+        run: |
+          ./godot --headless --path KnuckleRoyale --import
+          ./godot --headless --path KnuckleRoyale --check-only --script res://main.gd
+      - name: Build APK
+        run: |
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/debug.keystore
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          mkdir out
+          ./godot --headless --path KnuckleRoyale --install-android-build-template --export-debug Quest "$PWD/out/KnuckleRoyale.apk"
+          test -f out/KnuckleRoyale.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KnuckleRoyale-APK
+          path: out/KnuckleRoyale.apk
